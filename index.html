@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UV Emission Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f1f5f9; /* slate-100 */ }
+        canvas { display: block; margin: 0 auto; }
+        input[type=range] { accent-color: #3b82f6; } /* blue-500 */
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="bg-slate-50 rounded-2xl shadow-xl w-full max-w-5xl p-6 border border-slate-200">
+        
+        <div class="flex justify-between items-end mb-4">
+            <h1 class="text-2xl font-semibold text-slate-800">UV Emission Analysis</h1>
+            <div class="flex space-x-6 text-sm">
+                <div>
+                    <p class="text-slate-500 font-bold tracking-wider text-xs">PHOTONS</p>
+                    <p id="stat-photons" class="font-mono font-bold text-slate-800 text-lg">800</p>
+                </div>
+                <div>
+                    <p class="text-slate-500 font-bold tracking-wider text-xs">PATTERN</p>
+                    <p id="stat-pattern" class="font-mono font-bold text-slate-800 text-lg">Isotropic</p>
+                </div>
+                <div>
+                    <p class="text-slate-500 font-bold tracking-wider text-xs">FLUX</p>
+                    <p id="stat-flux" class="font-mono font-bold text-slate-800 text-lg">32.0 <span class="text-sm">mW/cm²</span></p>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-inner border border-slate-200 overflow-hidden mb-6">
+            <canvas id="simCanvas" width="900" height="500"></canvas>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
+            
+            <div class="flex flex-col space-y-2 col-span-1">
+                <span class="text-sm font-medium text-slate-600">Source Type</span>
+                <div class="flex bg-slate-200 rounded-lg p-1">
+                    <button id="btn-led" class="flex-1 py-1 text-sm font-medium rounded-md text-slate-600 hover:text-slate-800 transition-colors">LED</button>
+                    <button id="btn-cyl" class="flex-1 py-1 text-sm font-medium rounded-md bg-white shadow text-blue-600 transition-colors">Cylinder Lamp</button>
+                </div>
+            </div>
+
+            <div class="flex flex-col space-y-2 col-span-1">
+                <div class="flex justify-between">
+                    <span class="text-sm font-medium text-slate-600">Photon Density</span>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <input type="range" id="densitySlider" min="100" max="2000" value="800" step="100" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
+                    <div class="bg-slate-100 border border-slate-300 rounded px-2 py-1 text-sm font-mono font-bold w-16 text-center" id="densityVal">800</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col space-y-2 col-span-1">
+                <span class="text-sm font-medium text-slate-600">Emission Speed</span>
+                <div class="flex items-center space-x-3">
+                    <input type="range" id="speedSlider" min="1" max="10" value="4" step="1" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
+                    <div class="bg-slate-100 border border-slate-300 rounded px-2 py-1 text-sm font-mono font-bold w-12 text-center" id="speedVal">4</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col justify-end h-full col-span-1 pb-1">
+                <button id="btnClear" class="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg transition-colors">
+                    Clear Screen
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // State variables
+        let sourceType = 'cylinder'; // 'cylinder' or 'led'
+        let targetDensity = 800;
+        let speed = 4;
+        let particles = [];
+
+        // DOM Elements
+        const btnLed = document.getElementById('btn-led');
+        const btnCyl = document.getElementById('btn-cyl');
+        const densitySlider = document.getElementById('densitySlider');
+        const speedSlider = document.getElementById('speedSlider');
+        const densityVal = document.getElementById('densityVal');
+        const speedVal = document.getElementById('speedVal');
+        const btnClear = document.getElementById('btnClear');
+        
+        // Stat DOM Elements
+        const statPhotons = document.getElementById('stat-photons');
+        const statPattern = document.getElementById('stat-pattern');
+        const statFlux = document.getElementById('stat-flux');
+
+        // Particle Class
+        class Particle {
+            constructor() {
+                this.reset();
+                // Randomize initial travel so they don't all spawn at the center at once on load
+                const initialTravel = Math.random() * 200; 
+                this.x += Math.cos(this.angle) * initialTravel;
+                this.y += Math.sin(this.angle) * initialTravel;
+            }
+
+            reset() {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+
+                if (sourceType === 'cylinder') {
+                    // Omnidirectional from a line
+                    const tubeLength = 100;
+                    this.x = centerX + (Math.random() - 0.5) * tubeLength;
+                    this.y = centerY;
+                    this.angle = Math.random() * Math.PI * 2; // 360 degrees
+                } else {
+                    // Lambertian (Directional) from a point
+                    this.x = centerX;
+                    this.y = centerY;
+                    // Bias towards pointing UP (-PI/2)
+                    const u = Math.random() * 2 - 1; // -1 to 1
+                    this.angle = -Math.PI/2 + Math.asin(u); 
+                }
+                
+                // Add slight randomness to speed for a more organic look
+                this.velocity = speed * (0.8 + Math.random() * 0.4);
+                this.alpha = 0.8 + Math.random() * 0.2;
+                this.size = Math.random() * 1.5 + 1;
+            }
+
+            update() {
+                this.x += Math.cos(this.angle) * this.velocity;
+                this.y += Math.sin(this.angle) * this.velocity;
+                
+                // Update velocity if speed slider changed
+                this.velocity = speed * (0.8 + Math.random() * 0.4);
+
+                // Reset if it goes off screen
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    this.reset();
+                }
+            }
+
+            draw() {
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = '#5a189a'; // Deep purple
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function updateStats() {
+            statPhotons.innerText = targetDensity;
+            statPattern.innerText = sourceType === 'cylinder' ? 'Isotropic' : 'Lambertian';
+            // Mock flux calculation for realism
+            statFlux.innerText = (targetDensity * speed / 100).toFixed(1);
+        }
+
+        function drawLightSource() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            
+            ctx.globalAlpha = 1;
+            
+            if (sourceType === 'cylinder') {
+                // Draw Cylinder (Rectangle)
+                ctx.fillStyle = '#93c5fd'; // blue-300
+                ctx.strokeStyle = '#1e3a8a'; // blue-900
+                ctx.lineWidth = 2;
+                ctx.fillRect(centerX - 50, centerY - 5, 100, 10);
+                ctx.strokeRect(centerX - 50, centerY - 5, 100, 10);
+                
+                // Glow effect
+                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 40);
+                gradient.addColorStop(0, 'rgba(147, 197, 253, 0.4)');
+                gradient.addColorStop(1, 'rgba(147, 197, 253, 0)');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(centerX - 100, centerY - 40, 200, 80);
+
+            } else {
+                // Draw LED (Semi-circle/Diode shape)
+                ctx.fillStyle = '#ef4444'; // red-500
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, 8, 0, Math.PI, true); // Top half circle
+                ctx.fill();
+                ctx.fillStyle = '#b91c1c'; // red-700
+                ctx.fillRect(centerX - 8, centerY, 16, 4); // Base
+                
+                // Glow effect pointing up
+                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 50);
+                gradient.addColorStop(0, 'rgba(239, 68, 68, 0.3)');
+                gradient.addColorStop(1, 'rgba(239, 68, 68, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, 50, -Math.PI, 0);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1; // Reset
+        }
+
+        // Animation Loop
+        function animate() {
+            // Clear canvas with a very slight fade for trailing effect
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Manage particle count
+            while (particles.length < targetDensity) {
+                particles.push(new Particle());
+            }
+            while (particles.length > targetDensity) {
+                particles.pop();
+            }
+
+            // Draw source over the trails, but under the particles
+            drawLightSource();
+
+            // Update and draw particles
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // --- Event Listeners ---
+
+        function setSource(type) {
+            sourceType = type;
+            if (type === 'cylinder') {
+                btnCyl.classList.add('bg-white', 'shadow', 'text-blue-600');
+                btnCyl.classList.remove('text-slate-600');
+                btnLed.classList.remove('bg-white', 'shadow', 'text-blue-600');
+                btnLed.classList.add('text-slate-600');
+            } else {
+                btnLed.classList.add('bg-white', 'shadow', 'text-blue-600');
+                btnLed.classList.remove('text-slate-600');
+                btnCyl.classList.remove('bg-white', 'shadow', 'text-blue-600');
+                btnCyl.classList.add('text-slate-600');
+            }
+            // Reset particles so they immediately adopt the new origin pattern
+            particles.forEach(p => p.reset());
+            updateStats();
+        }
+
+        btnCyl.addEventListener('click', () => setSource('cylinder'));
+        btnLed.addEventListener('click', () => setSource('led'));
+
+        densitySlider.addEventListener('input', (e) => {
+            targetDensity = parseInt(e.target.value);
+            densityVal.innerText = targetDensity;
+            updateStats();
+        });
+
+        speedSlider.addEventListener('input', (e) => {
+            speed = parseInt(e.target.value);
+            speedVal.innerText = speed;
+            updateStats();
+        });
+
+        btnClear.addEventListener('click', () => {
+            particles = []; // Empties array, loop will gradually refill it
+        });
+
+        // Initialize
+        updateStats();
+        animate();
+
+    </script>
+</body>
+</html>

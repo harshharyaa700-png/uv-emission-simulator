@@ -3,276 +3,326 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>UV Emission Simulator</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>UVGI Configuration Sandbox</title>
     <style>
-        body { background-color: #f1f5f9; /* slate-100 */ }
-        canvas { display: block; margin: 0 auto; }
-        input[type=range] { accent-color: #3b82f6; } /* blue-500 */
-    </style>
-</head>
-<body class="flex items-center justify-center min-h-screen p-4">
-
-    <div class="bg-slate-50 rounded-2xl shadow-xl w-full max-w-5xl p-6 border border-slate-200">
+        body { margin: 0; display: flex; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1e1e1e; color: #fff; height: 100vh; overflow: hidden; }
+        #sidebar { width: 350px; background: #2a2a2a; padding: 20px; box-sizing: border-box; overflow-y: auto; border-right: 1px solid #444; }
+        #canvas-container { flex-grow: 1; position: relative; }
+        h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #444; padding-bottom: 10px; }
+        .control-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-size: 0.9rem; color: #ccc; }
+        select, input[type="range"] { width: 100%; padding: 5px; background: #333; color: white; border: 1px solid #555; border-radius: 4px; }
+        .value-display { float: right; color: #00ffcc; font-weight: bold; }
         
-        <div class="flex justify-between items-end mb-4">
-            <h1 class="text-2xl font-semibold text-slate-800">UV Emission Analysis</h1>
-            <div class="flex space-x-6 text-sm">
-                <div>
-                    <p class="text-slate-500 font-bold tracking-wider text-xs">PHOTONS</p>
-                    <p id="stat-photons" class="font-mono font-bold text-slate-800 text-lg">800</p>
-                </div>
-                <div>
-                    <p class="text-slate-500 font-bold tracking-wider text-xs">PATTERN</p>
-                    <p id="stat-pattern" class="font-mono font-bold text-slate-800 text-lg">Isotropic</p>
-                </div>
-                <div>
-                    <p class="text-slate-500 font-bold tracking-wider text-xs">FLUX</p>
-                    <p id="stat-flux" class="font-mono font-bold text-slate-800 text-lg">32.0 <span class="text-sm">mW/cm²</span></p>
-                </div>
+        .results { background: #111; padding: 15px; border-radius: 6px; margin-top: 20px; border-left: 4px solid #00ffcc; }
+        .results h3 { margin: 0 0 10px 0; font-size: 1rem; color: #aaa; }
+        .result-val { font-size: 1.8rem; font-weight: bold; margin: 0 0 10px 0; color: #fff; }
+        .log-red { color: #ff4444; }
+        .safe { color: #00ffcc; }
+
+        /* Custom toggle */
+        .toggle-container { display: flex; align-items: center; justify-content: space-between; background: #333; padding: 10px; border-radius: 4px; margin-top: 10px;}
+        
+        #vector-controls { display: none; background: #222; padding: 10px; border-radius: 4px; margin-top: 5px; border: 1px dashed #555; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2>UVGI Parameters</h2>
+        
+        <div class="control-group">
+            <label>Scenario Configuration</label>
+            <select id="scenario-select">
+                <option value="1">1: 4-Lamp</option>
+                <option value="2">2: 2-Lamp Diag</option>
+                <option value="3">3: 3-Lamp Tri</option>
+                <option value="4">4: 2-Lamp Horz</option>
+                <option value="5">5: 5-Lamp Quin</option>
+                <option value="6">6: 1-Lamp Diag Cross</option>
+                <option value="7">7: 2-Lamp X-Cross</option>
+                <option value="8">8: 2-Lamp Speedbump</option>
+                <option value="9">9: 1-Lamp Aero Skew</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Target Pathogen</label>
+            <select id="pathogen-select">
+                <option value="0.0853">Staphylococcus spp. (k=0.0853)</option>
+                <option value="0.0701">Corynebacterium spp. (k=0.0701)</option>
+                <option value="0.0288">Bacillus spp. (k=0.0288)</option>
+                <option value="0.0114">Penicillium spp. [Fungi] (k=0.0114)</option>
+                <option value="0.0043">Aspergillus spp. [Fungi] (k=0.0043)</option>
+                <option value="0.0038">Cladosporium spp. [Fungi] (k=0.0038)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Lamp Power (W) <span id="power-val" class="value-display">14.5</span></label>
+            <input type="range" id="power" min="5" max="50" step="0.5" value="14.5">
+        </div>
+
+        <div class="control-group">
+            <label>Air Velocity (m/s) <span id="vel-val" class="value-display">1.0</span></label>
+            <input type="range" id="velocity" min="0.1" max="5.0" step="0.1" value="1.0">
+        </div>
+
+        <div class="toggle-container">
+            <label style="margin:0;">Override Axis Vectors</label>
+            <input type="checkbox" id="override-toggle">
+        </div>
+
+        <div id="vector-controls">
+            <div class="control-group">
+                <label>X (Flow Direction) <span id="vx-val" class="value-display">1</span></label>
+                <input type="range" id="vx" min="-5" max="5" step="0.1" value="1">
+            </div>
+            <div class="control-group">
+                <label>Y (Width) <span id="vy-val" class="value-display">0</span></label>
+                <input type="range" id="vy" min="-5" max="5" step="0.1" value="0">
+            </div>
+            <div class="control-group">
+                <label>Z (Height) <span id="vz-val" class="value-display">0</span></label>
+                <input type="range" id="vz" min="-5" max="5" step="0.1" value="0">
             </div>
         </div>
 
-        <div class="bg-white rounded-xl shadow-inner border border-slate-200 overflow-hidden mb-6">
-            <canvas id="simCanvas" width="900" height="500"></canvas>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
-            
-            <div class="flex flex-col space-y-2 col-span-1">
-                <span class="text-sm font-medium text-slate-600">Source Type</span>
-                <div class="flex bg-slate-200 rounded-lg p-1">
-                    <button id="btn-led" class="flex-1 py-1 text-sm font-medium rounded-md text-slate-600 hover:text-slate-800 transition-colors">LED</button>
-                    <button id="btn-cyl" class="flex-1 py-1 text-sm font-medium rounded-md bg-white shadow text-blue-600 transition-colors">Cylinder Lamp</button>
-                </div>
-            </div>
-
-            <div class="flex flex-col space-y-2 col-span-1">
-                <div class="flex justify-between">
-                    <span class="text-sm font-medium text-slate-600">Photon Density</span>
-                </div>
-                <div class="flex items-center space-x-3">
-                    <input type="range" id="densitySlider" min="100" max="2000" value="800" step="100" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
-                    <div class="bg-slate-100 border border-slate-300 rounded px-2 py-1 text-sm font-mono font-bold w-16 text-center" id="densityVal">800</div>
-                </div>
-            </div>
-
-            <div class="flex flex-col space-y-2 col-span-1">
-                <span class="text-sm font-medium text-slate-600">Emission Speed</span>
-                <div class="flex items-center space-x-3">
-                    <input type="range" id="speedSlider" min="1" max="10" value="4" step="1" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
-                    <div class="bg-slate-100 border border-slate-300 rounded px-2 py-1 text-sm font-mono font-bold w-12 text-center" id="speedVal">4</div>
-                </div>
-            </div>
-
-            <div class="flex flex-col justify-end h-full col-span-1 pb-1">
-                <button id="btnClear" class="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium rounded-lg transition-colors">
-                    Clear Screen
-                </button>
-            </div>
+        <div class="results">
+            <h3>Avg Calculated Dose</h3>
+            <div class="result-val" id="res-dose">0 J/m²</div>
+            <h3>Estimated Log Reduction</h3>
+            <div class="result-val" id="res-log">0</div>
         </div>
     </div>
 
+    <div id="canvas-container"></div>
+
     <script>
-        const canvas = document.getElementById('simCanvas');
-        const ctx = canvas.getContext('2d');
-
-        // State variables
-        let sourceType = 'cylinder'; // 'cylinder' or 'led'
-        let targetDensity = 800;
-        let speed = 4;
-        let particles = [];
-
-        // DOM Elements
-        const btnLed = document.getElementById('btn-led');
-        const btnCyl = document.getElementById('btn-cyl');
-        const densitySlider = document.getElementById('densitySlider');
-        const speedSlider = document.getElementById('speedSlider');
-        const densityVal = document.getElementById('densityVal');
-        const speedVal = document.getElementById('speedVal');
-        const btnClear = document.getElementById('btnClear');
+        // --- 1. DATA DEFINITIONS ---
+        const ductDimensions = { x: 1.0, y: 0.3048, z: 0.3048 };
+        const lampParams = { length: 0.20, radius: 0.0125 };
         
-        // Stat DOM Elements
-        const statPhotons = document.getElementById('stat-photons');
-        const statPattern = document.getElementById('stat-pattern');
-        const statFlux = document.getElementById('stat-flux');
+        const scenarios = {
+            "1": [
+                { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.0762, 0.0762], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
+            ],
+            "2": [
+                { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
+            ],
+            "3": [
+                { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.1524, 0.0762], axis: [1, 0, 0] }
+            ],
+            "4": [
+                { center: [0.5, 0.0762, 0.1524], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.1524], axis: [1, 0, 0] }
+            ],
+            "5": [
+                { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
+                { center: [0.5, 0.1524, 0.1524], axis: [1, 0, 0] },
+                { center: [0.5, 0.0762, 0.0762], axis: [1, 0, 0] },
+                { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
+            ],
+            "6": [
+                { center: [0.5, 0.1524, 0.1524], axis: [0, 1, 1] }
+            ],
+            "7": [
+                { center: [0.45, 0.1524, 0.1524], axis: [0, -1, 1] },
+                { center: [0.55, 0.1524, 0.1524], axis: [0, 1, -1] }
+            ],
+            "8": [
+                { center: [0.35, 0.1524, 0.1524], axis: [0, 1, 0] },
+                { center: [0.65, 0.1524, 0.1524], axis: [0, 1, 0] }
+            ],
+            "9": [
+                { center: [0.5, 0.1524, 0.1524], axis: [-0.1, -5, -5] }
+            ]
+        };
 
-        // Particle Class
-        class Particle {
-            constructor() {
-                this.reset();
-                // Randomize initial travel so they don't all spawn at the center at once on load
-                const initialTravel = Math.random() * 200; 
-                this.x += Math.cos(this.angle) * initialTravel;
-                this.y += Math.sin(this.angle) * initialTravel;
-            }
+        // --- 2. THREE.JS SETUP ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
 
-            reset() {
-                const centerX = canvas.width / 2;
-                const centerY = canvas.height / 2;
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 10);
+        // Position camera to look down the barrel
+        camera.position.set(-0.5, 0.5, 1.0);
 
-                if (sourceType === 'cylinder') {
-                    // Omnidirectional from a line
-                    const tubeLength = 100;
-                    this.x = centerX + (Math.random() - 0.5) * tubeLength;
-                    this.y = centerY;
-                    this.angle = Math.random() * Math.PI * 2; // 360 degrees
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0.5, 0.1524, 0.1524); // Look at center of duct
+        controls.update();
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0x00ffff, 1, 2);
+        pointLight.position.set(0.5, 0.15, 0.15);
+        scene.add(pointLight);
+
+        // Helper Axes
+        const axesHelper = new THREE.AxesHelper(0.2);
+        scene.add(axesHelper);
+
+        // Draw Duct (Wireframe Box)
+        const ductGeo = new THREE.BoxGeometry(ductDimensions.x, ductDimensions.y, ductDimensions.z);
+        const ductMat = new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.5 });
+        const ductEdges = new THREE.EdgesGeometry(ductGeo);
+        const ductMesh = new THREE.LineSegments(ductEdges, ductMat);
+        ductMesh.position.set(0.5, 0.1524, 0.1524);
+        scene.add(ductMesh);
+
+        let lampMeshes = [];
+
+        // --- 3. LOGIC & UPDATES ---
+        
+        // DOM Elements
+        const selScenario = document.getElementById('scenario-select');
+        const selPathogen = document.getElementById('pathogen-select');
+        const sliderPower = document.getElementById('power');
+        const sliderVel = document.getElementById('velocity');
+        const toggleOverride = document.getElementById('override-toggle');
+        const vControls = document.getElementById('vector-controls');
+        const sliderVx = document.getElementById('vx');
+        const sliderVy = document.getElementById('vy');
+        const sliderVz = document.getElementById('vz');
+        
+        // Add event listeners
+        [selScenario, selPathogen, sliderPower, sliderVel, toggleOverride, sliderVx, sliderVy, sliderVz].forEach(el => {
+            el.addEventListener('input', updateSceneAndMath);
+        });
+
+        toggleOverride.addEventListener('change', (e) => {
+            vControls.style.display = e.target.checked ? 'block' : 'none';
+            updateSceneAndMath();
+        });
+
+        function updateSceneAndMath() {
+            // Update Labels
+            document.getElementById('power-val').innerText = sliderPower.value;
+            document.getElementById('vel-val').innerText = sliderVel.value;
+            document.getElementById('vx-val').innerText = sliderVx.value;
+            document.getElementById('vy-val').innerText = sliderVy.value;
+            document.getElementById('vz-val').innerText = sliderVz.value;
+
+            // Clear old lamps
+            lampMeshes.forEach(mesh => scene.remove(mesh));
+            lampMeshes = [];
+
+            // Get current setup
+            const scenarioId = selScenario.value;
+            const lamps = scenarios[scenarioId];
+            const isOverride = toggleOverride.checked;
+            
+            let overrideVec = new THREE.Vector3(parseFloat(sliderVx.value), parseFloat(sliderVy.value), parseFloat(sliderVz.value));
+            if(overrideVec.length() === 0) overrideVec.set(1,0,0); // Prevent zero vector
+            overrideVec.normalize();
+
+            const cylGeo = new THREE.CylinderGeometry(lampParams.radius, lampParams.radius, lampParams.length, 16);
+            const cylMat = new THREE.MeshPhongMaterial({ 
+                color: 0x00ffff, 
+                emissive: 0x0088ff,
+                emissiveIntensity: 0.8,
+                shininess: 100
+            });
+
+            let avgXHat = 0;
+            let avgYHat = 0;
+            let avgZHat = 0;
+
+            // Draw Lamps
+            lamps.forEach(lamp => {
+                const mesh = new THREE.Mesh(cylGeo, cylMat);
+                mesh.position.set(lamp.center[0], lamp.center[1], lamp.center[2]);
+                
+                let dirVec;
+                if(isOverride) {
+                    dirVec = overrideVec.clone();
                 } else {
-                    // Lambertian (Directional) from a point
-                    this.x = centerX;
-                    this.y = centerY;
-                    // Bias towards pointing UP (-PI/2)
-                    const u = Math.random() * 2 - 1; // -1 to 1
-                    this.angle = -Math.PI/2 + Math.asin(u); 
+                    dirVec = new THREE.Vector3(lamp.axis[0], lamp.axis[1], lamp.axis[2]).normalize();
                 }
-                
-                // Add slight randomness to speed for a more organic look
-                this.velocity = speed * (0.8 + Math.random() * 0.4);
-                this.alpha = 0.8 + Math.random() * 0.2;
-                this.size = Math.random() * 1.5 + 1;
-            }
 
-            update() {
-                this.x += Math.cos(this.angle) * this.velocity;
-                this.y += Math.sin(this.angle) * this.velocity;
-                
-                // Update velocity if speed slider changed
-                this.velocity = speed * (0.8 + Math.random() * 0.4);
+                avgXHat += Math.abs(dirVec.x);
+                avgYHat += Math.abs(dirVec.y);
+                avgZHat += Math.abs(dirVec.z);
 
-                // Reset if it goes off screen
-                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
-                    this.reset();
-                }
-            }
+                // Cylinder default is Y-axis [0,1,0]. Orient it to match dirVec
+                const defaultAxis = new THREE.Vector3(0, 1, 0);
+                mesh.quaternion.setFromUnitVectors(defaultAxis, dirVec);
 
-            draw() {
-                ctx.globalAlpha = this.alpha;
-                ctx.fillStyle = '#5a189a'; // Deep purple
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
+                scene.add(mesh);
+                lampMeshes.push(mesh);
+            });
 
-        function updateStats() {
-            statPhotons.innerText = targetDensity;
-            statPattern.innerText = sourceType === 'cylinder' ? 'Isotropic' : 'Lambertian';
-            // Mock flux calculation for realism
-            statFlux.innerText = (targetDensity * speed / 100).toFixed(1);
-        }
+            // --- Heuristic Math Engine ---
+            const numLamps = lamps.length;
+            avgXHat /= numLamps;
+            avgYHat /= numLamps;
+            avgZHat /= numLamps;
 
-        function drawLightSource() {
-            const centerX = canvas.width / 2;
-            const centerY = canvas.height / 2;
+            const power = parseFloat(sliderPower.value);
+            const velocity = parseFloat(sliderVel.value);
+            const k_ref = parseFloat(selPathogen.value);
+
+            // 1. Effective Length based on aerodynamics
+            // If parallel (x=1), effective length is full 0.20m. 
+            // If perpendicular (y=1 or z=1), effective length is just the diameter (0.025m)
+            const L_eff = (0.20 * avgXHat) + (0.025 * Math.sqrt(avgYHat*avgYHat + avgZHat*avgZHat));
             
-            ctx.globalAlpha = 1;
-            
-            if (sourceType === 'cylinder') {
-                // Draw Cylinder (Rectangle)
-                ctx.fillStyle = '#93c5fd'; // blue-300
-                ctx.strokeStyle = '#1e3a8a'; // blue-900
-                ctx.lineWidth = 2;
-                ctx.fillRect(centerX - 50, centerY - 5, 100, 10);
-                ctx.strokeRect(centerX - 50, centerY - 5, 100, 10);
-                
-                // Glow effect
-                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 40);
-                gradient.addColorStop(0, 'rgba(147, 197, 253, 0.4)');
-                gradient.addColorStop(1, 'rgba(147, 197, 253, 0)');
-                ctx.fillStyle = gradient;
-                ctx.fillRect(centerX - 100, centerY - 40, 200, 80);
+            // 2. Time in Kill Zone
+            const t = L_eff / velocity;
 
+            // 3. Base Irradiance (Rough average assuming total power distributed over cross section)
+            const E_avg = (power * numLamps * 0.8) / (ductDimensions.y * ductDimensions.z);
+
+            // 4. Dose
+            const dose = E_avg * t;
+
+            // 5. Log Reduction
+            const logRed = (k_ref * dose) / 2.303;
+
+            // Update UI
+            document.getElementById('res-dose').innerText = dose.toFixed(1) + " J/m²";
+            
+            const elLog = document.getElementById('res-log');
+            elLog.innerText = logRed.toFixed(2);
+            
+            if (logRed >= 3.0) {
+                elLog.className = "result-val safe";
             } else {
-                // Draw LED (Semi-circle/Diode shape)
-                ctx.fillStyle = '#ef4444'; // red-500
-                ctx.beginPath();
-                ctx.arc(centerX, centerY, 8, 0, Math.PI, true); // Top half circle
-                ctx.fill();
-                ctx.fillStyle = '#b91c1c'; // red-700
-                ctx.fillRect(centerX - 8, centerY, 16, 4); // Base
-                
-                // Glow effect pointing up
-                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 50);
-                gradient.addColorStop(0, 'rgba(239, 68, 68, 0.3)');
-                gradient.addColorStop(1, 'rgba(239, 68, 68, 0)');
-                ctx.fillStyle = gradient;
-                ctx.beginPath();
-                ctx.moveTo(centerX, centerY);
-                ctx.arc(centerX, centerY, 50, -Math.PI, 0);
-                ctx.fill();
+                elLog.className = "result-val log-red";
             }
-            ctx.globalAlpha = 1; // Reset
         }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
 
         // Animation Loop
         function animate() {
-            // Clear canvas with a very slight fade for trailing effect
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // Manage particle count
-            while (particles.length < targetDensity) {
-                particles.push(new Particle());
-            }
-            while (particles.length > targetDensity) {
-                particles.pop();
-            }
-
-            // Draw source over the trails, but under the particles
-            drawLightSource();
-
-            // Update and draw particles
-            particles.forEach(p => {
-                p.update();
-                p.draw();
-            });
-
             requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
         }
-
-        // --- Event Listeners ---
-
-        function setSource(type) {
-            sourceType = type;
-            if (type === 'cylinder') {
-                btnCyl.classList.add('bg-white', 'shadow', 'text-blue-600');
-                btnCyl.classList.remove('text-slate-600');
-                btnLed.classList.remove('bg-white', 'shadow', 'text-blue-600');
-                btnLed.classList.add('text-slate-600');
-            } else {
-                btnLed.classList.add('bg-white', 'shadow', 'text-blue-600');
-                btnLed.classList.remove('text-slate-600');
-                btnCyl.classList.remove('bg-white', 'shadow', 'text-blue-600');
-                btnCyl.classList.add('text-slate-600');
-            }
-            // Reset particles so they immediately adopt the new origin pattern
-            particles.forEach(p => p.reset());
-            updateStats();
-        }
-
-        btnCyl.addEventListener('click', () => setSource('cylinder'));
-        btnLed.addEventListener('click', () => setSource('led'));
-
-        densitySlider.addEventListener('input', (e) => {
-            targetDensity = parseInt(e.target.value);
-            densityVal.innerText = targetDensity;
-            updateStats();
-        });
-
-        speedSlider.addEventListener('input', (e) => {
-            speed = parseInt(e.target.value);
-            speedVal.innerText = speed;
-            updateStats();
-        });
-
-        btnClear.addEventListener('click', () => {
-            particles = []; // Empties array, loop will gradually refill it
-        });
 
         // Initialize
-        updateStats();
+        updateSceneAndMath();
         animate();
-
     </script>
 </body>
 </html>

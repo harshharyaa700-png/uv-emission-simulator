@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>UVGI Configuration Sandbox</title>
+    <title>UVGI Dynamic Heatmap Sandbox</title>
     <style>
         body { margin: 0; display: flex; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1e1e1e; color: #fff; height: 100vh; overflow: hidden; }
-        #sidebar { width: 350px; background: #2a2a2a; padding: 20px; box-sizing: border-box; overflow-y: auto; border-right: 1px solid #444; }
+        #sidebar { width: 400px; background: #2a2a2a; padding: 20px; box-sizing: border-box; overflow-y: auto; border-right: 1px solid #444; z-index: 10; }
         #canvas-container { flex-grow: 1; position: relative; }
         h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #444; padding-bottom: 10px; }
         .control-group { margin-bottom: 15px; }
@@ -14,19 +14,24 @@
         select, input[type="range"] { width: 100%; padding: 5px; background: #333; color: white; border: 1px solid #555; border-radius: 4px; }
         .value-display { float: right; color: #00ffcc; font-weight: bold; }
         
-        .results { background: #111; padding: 15px; border-radius: 6px; margin-top: 20px; border-left: 4px solid #00ffcc; }
-        .results h3 { margin: 0 0 10px 0; font-size: 1rem; color: #aaa; }
-        .result-val { font-size: 1.8rem; font-weight: bold; margin: 0 0 10px 0; color: #fff; }
-        .log-red { color: #ff4444; }
-        .safe { color: #00ffcc; }
-
-        /* Custom toggle */
-        .toggle-container { display: flex; align-items: center; justify-content: space-between; background: #333; padding: 10px; border-radius: 4px; margin-top: 10px;}
+        /* Heatmap Section */
+        #heatmap-section { background: #111; padding: 15px; border-radius: 6px; margin-top: 20px; border-top: 4px solid #ff4444; text-align: center; }
+        #heatmap-section h3 { margin: 0 0 5px 0; font-size: 1rem; color: #aaa; }
+        .leak-val { font-size: 1.5rem; font-weight: bold; margin: 0 0 10px 0; color: #ff4444; }
         
-        #vector-controls { display: none; background: #222; padding: 10px; border-radius: 4px; margin-top: 5px; border: 1px dashed #555; }
+        #heatmapCanvas { 
+            width: 100%; 
+            max-width: 300px; 
+            image-rendering: pixelated; 
+            border: 1px solid #555; 
+            border-radius: 4px;
+            background-color: silver; /* Matches your set_bad color */
+        }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <script src="uvgi_data.js"></script>
 </head>
 <body>
 
@@ -36,15 +41,15 @@
         <div class="control-group">
             <label>Scenario Configuration</label>
             <select id="scenario-select">
-                <option value="1">1: 4-Lamp</option>
-                <option value="2">2: 2-Lamp Diag</option>
-                <option value="3">3: 3-Lamp Tri</option>
-                <option value="4">4: 2-Lamp Horz</option>
-                <option value="5">5: 5-Lamp Quin</option>
-                <option value="6">6: 1-Lamp Diag Cross</option>
-                <option value="7">7: 2-Lamp X-Cross</option>
-                <option value="8">8: 2-Lamp Speedbump</option>
-                <option value="9">9: 1-Lamp Aero Skew</option>
+                <option value="4-Lamp">1: 4-Lamp</option>
+                <option value="2-Lamp Diag">2: 2-Lamp Diag</option>
+                <option value="3-Lamp Tri">3: 3-Lamp Tri</option>
+                <option value="2-Lamp Horz">4: 2-Lamp Horz</option>
+                <option value="5-Lamp Quin">5: 5-Lamp Quin</option>
+                <option value="1-Lamp Diag Cross">6: 1-Lamp Diag Cross</option>
+                <option value="2-Lamp X-Cross">7: 2-Lamp X-Cross</option>
+                <option value="2-Lamp Speedbump">8: 2-Lamp Speedbump</option>
+                <option value="1-Lamp Aero Skew">9: 1-Lamp Aero Skew</option>
             </select>
         </div>
 
@@ -52,11 +57,8 @@
             <label>Target Pathogen</label>
             <select id="pathogen-select">
                 <option value="0.0853">Staphylococcus spp. (k=0.0853)</option>
-                <option value="0.0701">Corynebacterium spp. (k=0.0701)</option>
                 <option value="0.0288">Bacillus spp. (k=0.0288)</option>
-                <option value="0.0114">Penicillium spp. [Fungi] (k=0.0114)</option>
                 <option value="0.0043">Aspergillus spp. [Fungi] (k=0.0043)</option>
-                <option value="0.0038">Cladosporium spp. [Fungi] (k=0.0038)</option>
             </select>
         </div>
 
@@ -70,258 +72,196 @@
             <input type="range" id="velocity" min="0.1" max="5.0" step="0.1" value="1.0">
         </div>
 
-        <div class="toggle-container">
-            <label style="margin:0;">Override Axis Vectors</label>
-            <input type="checkbox" id="override-toggle">
-        </div>
-
-        <div id="vector-controls">
-            <div class="control-group">
-                <label>X (Flow Direction) <span id="vx-val" class="value-display">1</span></label>
-                <input type="range" id="vx" min="-5" max="5" step="0.1" value="1">
-            </div>
-            <div class="control-group">
-                <label>Y (Width) <span id="vy-val" class="value-display">0</span></label>
-                <input type="range" id="vy" min="-5" max="5" step="0.1" value="0">
-            </div>
-            <div class="control-group">
-                <label>Z (Height) <span id="vz-val" class="value-display">0</span></label>
-                <input type="range" id="vz" min="-5" max="5" step="0.1" value="0">
-            </div>
-        </div>
-
-        <div class="results">
-            <h3>Avg Calculated Dose</h3>
-            <div class="result-val" id="res-dose">0 J/m²</div>
-            <h3>Estimated Log Reduction</h3>
-            <div class="result-val" id="res-log">0</div>
+        <div id="heatmap-section">
+            <h3>Peak Survival Leak</h3>
+            <div class="leak-val" id="res-leak">Loading...</div>
+            <canvas id="heatmapCanvas"></canvas>
+            <p style="font-size: 0.7rem; color: #888; margin-bottom:0;">Y-Axis: Height (Z), X-Axis: Width (Y)<br>Black = 0% Survival, Yellow = 100% Survival</p>
         </div>
     </div>
 
     <div id="canvas-container"></div>
 
     <script>
-        // --- 1. DATA DEFINITIONS ---
-        const ductDimensions = { x: 1.0, y: 0.3048, z: 0.3048 };
-        const lampParams = { length: 0.20, radius: 0.0125 };
+        // --- 1. Basic 3D Scene Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 10);
+        camera.position.set(-0.5, 0.5, 1.0);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        container.appendChild(renderer.domElement);
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0.5, 0.1524, 0.1524); 
+        controls.update();
         
+        scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+        const pointLight = new THREE.PointLight(0x00ffff, 1, 2);
+        pointLight.position.set(0.5, 0.15, 0.15);
+        scene.add(pointLight);
+        scene.add(new THREE.AxesHelper(0.2));
+
+        const ductGeo = new THREE.BoxGeometry(1.0, 0.3048, 0.3048);
+        const ductMat = new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.5 });
+        const ductMesh = new THREE.LineSegments(new THREE.EdgesGeometry(ductGeo), ductMat);
+        ductMesh.position.set(0.5, 0.1524, 0.1524);
+        scene.add(ductMesh);
+
+        // Map names exactly to your python script's output
         const scenarios = {
-            "1": [
+            "4-Lamp": [
                 { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.0762, 0.0762], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
             ],
-            "2": [
+            "2-Lamp Diag": [
                 { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
             ],
-            "3": [
+            "3-Lamp Tri": [
                 { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.1524, 0.0762], axis: [1, 0, 0] }
             ],
-            "4": [
+            "2-Lamp Horz": [
                 { center: [0.5, 0.0762, 0.1524], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.1524], axis: [1, 0, 0] }
             ],
-            "5": [
+            "5-Lamp Quin": [
                 { center: [0.5, 0.0762, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.2286], axis: [1, 0, 0] },
                 { center: [0.5, 0.1524, 0.1524], axis: [1, 0, 0] },
                 { center: [0.5, 0.0762, 0.0762], axis: [1, 0, 0] },
                 { center: [0.5, 0.2286, 0.0762], axis: [1, 0, 0] }
             ],
-            "6": [
+            "1-Lamp Diag Cross": [
                 { center: [0.5, 0.1524, 0.1524], axis: [0, 1, 1] }
             ],
-            "7": [
+            "2-Lamp X-Cross": [
                 { center: [0.45, 0.1524, 0.1524], axis: [0, -1, 1] },
                 { center: [0.55, 0.1524, 0.1524], axis: [0, 1, -1] }
             ],
-            "8": [
+            "2-Lamp Speedbump": [
                 { center: [0.35, 0.1524, 0.1524], axis: [0, 1, 0] },
                 { center: [0.65, 0.1524, 0.1524], axis: [0, 1, 0] }
             ],
-            "9": [
+            "1-Lamp Aero Skew": [
                 { center: [0.5, 0.1524, 0.1524], axis: [-0.1, -5, -5] }
             ]
         };
 
-        // --- 2. THREE.JS SETUP ---
-        const container = document.getElementById('canvas-container');
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x1a1a1a);
-
-        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 10);
-        // Position camera to look down the barrel
-        camera.position.set(-0.5, 0.5, 1.0);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        container.appendChild(renderer.domElement);
-
-        const controls = new THREE.OrbitControls(camera, renderer.domElement);
-        controls.target.set(0.5, 0.1524, 0.1524); // Look at center of duct
-        controls.update();
-
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
-        scene.add(ambientLight);
-        const pointLight = new THREE.PointLight(0x00ffff, 1, 2);
-        pointLight.position.set(0.5, 0.15, 0.15);
-        scene.add(pointLight);
-
-        // Helper Axes
-        const axesHelper = new THREE.AxesHelper(0.2);
-        scene.add(axesHelper);
-
-        // Draw Duct (Wireframe Box)
-        const ductGeo = new THREE.BoxGeometry(ductDimensions.x, ductDimensions.y, ductDimensions.z);
-        const ductMat = new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.5 });
-        const ductEdges = new THREE.EdgesGeometry(ductGeo);
-        const ductMesh = new THREE.LineSegments(ductEdges, ductMat);
-        ductMesh.position.set(0.5, 0.1524, 0.1524);
-        scene.add(ductMesh);
-
+        const lampParams = { length: 0.20, radius: 0.0125 };
         let lampMeshes = [];
 
-        // --- 3. LOGIC & UPDATES ---
+        // --- 2. Live Heatmap Logic ---
+        const canvas = document.getElementById('heatmapCanvas');
+        const ctx = canvas.getContext('2d');
         
-        // DOM Elements
-        const selScenario = document.getElementById('scenario-select');
-        const selPathogen = document.getElementById('pathogen-select');
-        const sliderPower = document.getElementById('power');
-        const sliderVel = document.getElementById('velocity');
-        const toggleOverride = document.getElementById('override-toggle');
-        const vControls = document.getElementById('vector-controls');
-        const sliderVx = document.getElementById('vx');
-        const sliderVy = document.getElementById('vy');
-        const sliderVz = document.getElementById('vz');
-        
-        // Add event listeners
-        [selScenario, selPathogen, sliderPower, sliderVel, toggleOverride, sliderVx, sliderVy, sliderVz].forEach(el => {
-            el.addEventListener('input', updateSceneAndMath);
-        });
+        // Simple 'Magma-ish' Colormap function (0.0 to 1.0)
+        function getMagmaColor(v) {
+            v = Math.max(0, Math.min(1, v));
+            const r = Math.min(255, Math.max(0, Math.floor(-12 + 255 * v * 2)));
+            const g = Math.min(255, Math.max(0, Math.floor(-10 + 255 * (v - 0.3) * 2)));
+            const b = Math.min(255, Math.max(0, Math.floor(20 + 255 * (1 - v) * 0.5 + 100 * (v > 0.8 ? v : 0))));
+            return [r, g, b];
+        }
 
-        toggleOverride.addEventListener('change', (e) => {
-            vControls.style.display = e.target.checked ? 'block' : 'none';
-            updateSceneAndMath();
-        });
+        function updateSceneAndHeatmap() {
+            const scenId = document.getElementById('scenario-select').value;
+            const power = parseFloat(document.getElementById('power').value);
+            const vel = parseFloat(document.getElementById('velocity').value);
+            const k_ref = parseFloat(document.getElementById('pathogen-select').value);
 
-        function updateSceneAndMath() {
-            // Update Labels
-            document.getElementById('power-val').innerText = sliderPower.value;
-            document.getElementById('vel-val').innerText = sliderVel.value;
-            document.getElementById('vx-val').innerText = sliderVx.value;
-            document.getElementById('vy-val').innerText = sliderVy.value;
-            document.getElementById('vz-val').innerText = sliderVz.value;
+            document.getElementById('power-val').innerText = power;
+            document.getElementById('vel-val').innerText = vel;
 
-            // Clear old lamps
+            // 1. Draw the 3D Lamps
             lampMeshes.forEach(mesh => scene.remove(mesh));
             lampMeshes = [];
-
-            // Get current setup
-            const scenarioId = selScenario.value;
-            const lamps = scenarios[scenarioId];
-            const isOverride = toggleOverride.checked;
             
-            let overrideVec = new THREE.Vector3(parseFloat(sliderVx.value), parseFloat(sliderVy.value), parseFloat(sliderVz.value));
-            if(overrideVec.length() === 0) overrideVec.set(1,0,0); // Prevent zero vector
-            overrideVec.normalize();
-
+            const lamps = scenarios[scenId];
             const cylGeo = new THREE.CylinderGeometry(lampParams.radius, lampParams.radius, lampParams.length, 16);
-            const cylMat = new THREE.MeshPhongMaterial({ 
-                color: 0x00ffff, 
-                emissive: 0x0088ff,
-                emissiveIntensity: 0.8,
-                shininess: 100
-            });
+            const cylMat = new THREE.MeshPhongMaterial({ color: 0x00ffff, emissive: 0x0088ff, emissiveIntensity: 0.8 });
 
-            let avgXHat = 0;
-            let avgYHat = 0;
-            let avgZHat = 0;
-
-            // Draw Lamps
             lamps.forEach(lamp => {
                 const mesh = new THREE.Mesh(cylGeo, cylMat);
                 mesh.position.set(lamp.center[0], lamp.center[1], lamp.center[2]);
-                
-                let dirVec;
-                if(isOverride) {
-                    dirVec = overrideVec.clone();
-                } else {
-                    dirVec = new THREE.Vector3(lamp.axis[0], lamp.axis[1], lamp.axis[2]).normalize();
-                }
-
-                avgXHat += Math.abs(dirVec.x);
-                avgYHat += Math.abs(dirVec.y);
-                avgZHat += Math.abs(dirVec.z);
-
-                // Cylinder default is Y-axis [0,1,0]. Orient it to match dirVec
-                const defaultAxis = new THREE.Vector3(0, 1, 0);
-                mesh.quaternion.setFromUnitVectors(defaultAxis, dirVec);
-
+                const dirVec = new THREE.Vector3(lamp.axis[0], lamp.axis[1], lamp.axis[2]).normalize();
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
                 scene.add(mesh);
                 lampMeshes.push(mesh);
             });
 
-            // --- Heuristic Math Engine ---
-            const numLamps = lamps.length;
-            avgXHat /= numLamps;
-            avgYHat /= numLamps;
-            avgZHat /= numLamps;
-
-            const power = parseFloat(sliderPower.value);
-            const velocity = parseFloat(sliderVel.value);
-            const k_ref = parseFloat(selPathogen.value);
-
-            // 1. Effective Length based on aerodynamics
-            // If parallel (x=1), effective length is full 0.20m. 
-            // If perpendicular (y=1 or z=1), effective length is just the diameter (0.025m)
-            const L_eff = (0.20 * avgXHat) + (0.025 * Math.sqrt(avgYHat*avgYHat + avgZHat*avgZHat));
-            
-            // 2. Time in Kill Zone
-            const t = L_eff / velocity;
-
-            // 3. Base Irradiance (Rough average assuming total power distributed over cross section)
-            const E_avg = (power * numLamps * 0.8) / (ductDimensions.y * ductDimensions.z);
-
-            // 4. Dose
-            const dose = E_avg * t;
-
-            // 5. Log Reduction
-            const logRed = (k_ref * dose) / 2.303;
-
-            // Update UI
-            document.getElementById('res-dose').innerText = dose.toFixed(1) + " J/m²";
-            
-            const elLog = document.getElementById('res-log');
-            elLog.innerText = logRed.toFixed(2);
-            
-            if (logRed >= 3.0) {
-                elLog.className = "result-val safe";
-            } else {
-                elLog.className = "result-val log-red";
+            // 2. Generate Heatmap from JSON Data
+            if(typeof uvgiData === 'undefined' || !uvgiData[scenId]) {
+                document.getElementById('res-leak').innerText = "No Data Found";
+                return;
             }
+
+            const data = uvgiData[scenId];
+            const rows = data.shape[0]; // Z
+            const cols = data.shape[1]; // Y
+            
+            canvas.width = cols;
+            canvas.height = rows;
+            const imgData = ctx.createImageData(cols, rows);
+
+            let maxSurvival = 0;
+            const base_dx = 0.02;
+            const dt = base_dx / vel;
+            const power_ratio = power / 14.501; // Scale against base power
+
+            // Draw pixel by pixel
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    // Origin 'lower' fix: Canvas draws top-to-bottom, numpy is bottom-to-top
+                    const canvasRow = (rows - 1) - r; 
+                    const canvasIdx = (canvasRow * cols + c) * 4;
+
+                    if (!data.valid_mask[r][c]) {
+                        // Masked area (Inside Lamp) -> Silver
+                        imgData.data[canvasIdx] = 192;
+                        imgData.data[canvasIdx+1] = 192;
+                        imgData.data[canvasIdx+2] = 192;
+                        imgData.data[canvasIdx+3] = 255;
+                        continue;
+                    }
+
+                    const base_fluence = data.fluence_2d[r][c];
+                    const dose = base_fluence * power_ratio * dt;
+                    const survival_pct = Math.exp(-k_ref * dose) * 100.0;
+
+                    if (survival_pct > maxSurvival) maxSurvival = survival_pct;
+
+                    // Map 0-100% to 0.0-1.0 for colormap
+                    const color = getMagmaColor(survival_pct / 100.0);
+                    
+                    imgData.data[canvasIdx] = color[0];
+                    imgData.data[canvasIdx+1] = color[1];
+                    imgData.data[canvasIdx+2] = color[2];
+                    imgData.data[canvasIdx+3] = 255;
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+            
+            // Update Peak Leak Text
+            document.getElementById('res-leak').innerText = maxSurvival.toFixed(2) + "%";
+            document.getElementById('res-leak').style.color = maxSurvival > 1.0 ? '#ff4444' : '#00ffcc';
         }
 
-        // Handle window resize
-        window.addEventListener('resize', () => {
-            camera.aspect = container.clientWidth / container.clientHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(container.clientWidth, container.clientHeight);
+        // Add Listeners
+        ['scenario-select', 'pathogen-select', 'power', 'velocity'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateSceneAndHeatmap);
         });
 
         // Animation Loop
-        function animate() {
-            requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
-        }
-
-        // Initialize
-        updateSceneAndMath();
+        function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); }
+        
+        // Wait briefly for data file to load, then initialize
+        setTimeout(() => { updateSceneAndHeatmap(); }, 200);
         animate();
     </script>
 </body>
